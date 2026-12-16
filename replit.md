@@ -2,7 +2,9 @@
 
 **Forensic Analysis System**
 
-A comprehensive TOR network deanonymization and forensic analysis system that helps trace TOR network users by correlating traffic patterns and identifying entry/exit nodes.
+> **Rebuild in progress.** This project is being reworked day-by-day to replace fabricated/placeholder analysis logic with real implementations and a real database. The sections below describe the pre-rebuild state and are being corrected as each day lands; treat anything not yet matching the code as aspirational until the Day 7 rewrite of this document.
+
+A TOR network traffic-analysis demo that correlates captured traffic patterns between two vantage points and visualizes live TOR relay data.
 
 ## Project Overview
 
@@ -11,7 +13,7 @@ TOR Unveil is a full-stack web application that provides:
 - **Traffic Analysis**: PCAP file upload and parsing
 - **Statistical Correlation**: Pearson correlation analysis between entry/exit nodes
 - **Network Topology Visualization**: Interactive canvas-based node graph
-- **Forensic Reporting**: Comprehensive JSON/PDF export capabilities
+- **Forensic Reporting**: JSON export (PDF export is not implemented, despite earlier docs claiming it)
 - **Professional UI**: Dark-mode cybersecurity-themed interface
 
 ## Architecture
@@ -20,7 +22,7 @@ TOR Unveil is a full-stack web application that provides:
 - **Frontend**: React + TypeScript, Wouter routing, TanStack Query
 - **Backend**: Express.js + TypeScript
 - **UI Components**: Shadcn UI with Tailwind CSS
-- **Data Storage**: In-memory storage (MemStorage)
+- **Data Storage**: In-memory storage (MemStorage) — being replaced with SQLite via Drizzle ORM (Day 2 of the rebuild)
 - **Visualization**: Canvas API for network topology
 - **External API**: Onionoo (TOR Project API)
 
@@ -30,7 +32,7 @@ TOR Unveil is a full-stack web application that provides:
    - Real-time metrics (total nodes, correlations, confidence scores)
    - Recent correlation analysis results
    - Quick action buttons
-   - Node distribution charts
+   - Node distribution charts (not yet wired up — `recharts` is a dependency but unused as of pre-rebuild; landing Day 5)
 
 2. **Data Collection**
    - Automated TOR relay data collection from Onionoo API
@@ -40,15 +42,13 @@ TOR Unveil is a full-stack web application that provides:
 
 3. **Traffic Analysis**
    - PCAP file upload with drag-and-drop
-   - Automatic packet parsing and timing analysis
+   - Packet parsing and timing analysis — **pre-rebuild: fabricated** (`Math.random()`-generated packet counts/sizes/timing, and an invented "extracted credentials" narrative that does not reflect real file contents). Being replaced Day 3 with a real classic-pcap binary parser and Day 5 UI cleanup that removes the fabricated-findings panels entirely.
    - Flow statistics and metadata extraction
    - Upload history tracking
 
 4. **Node Correlation**
-   - Statistical correlation using timing patterns
+   - Statistical correlation — **pre-rebuild: not actually Pearson correlation** despite the label; it's a variance/coefficient-of-variation heuristic with random jitter, and entry/exit node pairing is random. Being redesigned Day 4 as a two-vantage-point upload with a real Pearson coefficient computed from real parsed timing/size series, explicitly framed as a technique demo rather than real-world deanonymization.
    - Confidence scoring (High/Medium/Low)
-   - Entry-to-Exit node mapping
-   - Pearson correlation algorithm implementation
 
 5. **Network Topology**
    - Interactive canvas visualization
@@ -145,16 +145,6 @@ Server runs on: http://localhost:5000
   schema.ts       # Data models and types
 ```
 
-## Hackathon Requirements Met
-
-✅ TOR Data Collection - Automated via Onionoo API
-✅ Node Correlation - Statistical timing analysis
-✅ Entry Node Identification - High accuracy correlation
-✅ Visualization - Interactive network topology
-✅ Forensic Support - PCAP integration
-✅ Working Prototype - Full MVP implementation
-✅ Professional UI - Modern cybersecurity theme
-
 ## Future Enhancements
 
 - Machine learning-based DeepCorr CNN model
@@ -164,11 +154,6 @@ Server runs on: http://localhost:5000
 - Distributed correlation pipeline
 - TOR Shadow simulator integration
 
-## Team
-
-Cyber Crime Wing
-
 ---
 
-**Last Updated**: November 2025
-**Status**: Production Ready
+**Status**: Mid-rebuild — see the rebuild plan for the current day-by-day status. Not production ready yet.
