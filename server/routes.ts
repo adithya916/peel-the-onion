@@ -29,9 +29,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/tor-nodes/collect", async (_req, res) => {
     try {
-      // Clear existing nodes before collecting new data
-      await storage.clearNodes();
-
       // Fetch from Onionoo API
       const response = await fetch("https://onionoo.torproject.org/details?limit=200");
       const data = await response.json();
@@ -68,7 +65,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         };
       });
 
-      const nodes = await storage.createMultipleNodes(nodesToInsert);
+      const nodes = await storage.upsertNodes(nodesToInsert);
       res.json({ success: true, count: nodes.length, nodes });
     } catch (error: any) {
       console.error("Error collecting TOR nodes:", error);
