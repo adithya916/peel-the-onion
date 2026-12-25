@@ -38,15 +38,14 @@ sqlite.exec(`
     parsed_data TEXT
   );
 
-  CREATE TABLE IF NOT EXISTS correlations (
+  CREATE TABLE IF NOT EXISTS correlation_runs (
     id TEXT PRIMARY KEY,
-    entry_node_id TEXT REFERENCES tor_nodes(id),
-    exit_node_id TEXT REFERENCES tor_nodes(id),
-    traffic_flow_id TEXT REFERENCES traffic_flows(id),
-    correlation_score INTEGER NOT NULL,
-    confidence TEXT NOT NULL,
-    timestamp INTEGER,
-    metadata TEXT
+    flow_a_id TEXT NOT NULL REFERENCES traffic_flows(id),
+    flow_b_id TEXT NOT NULL REFERENCES traffic_flows(id),
+    pearson_timing REAL,
+    pearson_packet_size REAL,
+    sample_size INTEGER NOT NULL,
+    created_at INTEGER
   );
 
   CREATE TABLE IF NOT EXISTS forensic_reports (

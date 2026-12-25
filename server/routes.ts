@@ -1,10 +1,14 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertTorNodeSchema, insertTrafficFlowSchema, insertCorrelationSchema, insertForensicReportSchema } from "@shared/schema";
+import { insertTorNodeSchema, insertTrafficFlowSchema, insertForensicReportSchema } from "@shared/schema";
 import multer from "multer";
 import { parsePcap } from "./pcap/parser";
 import { computePcapStats } from "./pcap/stats";
+import {
+  correlateTimingSeries,
+  correlatePacketSizeHistograms,
+} from "./analysis/correlation";
 
 const upload = multer({ storage: multer.memoryStorage() });
 
@@ -130,31 +134,75 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Correlation Endpoints
-  app.get("/api/correlations", async (_req, res) => {
+  // Correlation Run Endpoints
+  app.get("/api/correlation-runs", async (_req, res) => {
     try {
-      const correlations = await storage.getAllCorrelations();
-      res.json(correlations);
+      const runs = await storage.getAllCorrelationRuns();
+      res.json(runs);
     } catch (error) {
-      res.status(500).json({ error: "Failed to fetch correlations" });
+      res.status(500).json({ error: "Failed to fetch correlation runs" });
     }
   });
 
-  app.get("/api/correlations/recent", async (_req, res) => {
+  app.get("/api/correlation-runs/recent", async (_req, res) => {
     try {
-      const correlations = await storage.getRecentCorrelations(10);
-      res.json(correlations);
+      const runs = await storage.getRecentCorrelationRuns(10);
+      res.json(runs);
     } catch (error) {
-      res.status(500).json({ error: "Failed to fetch recent correlations" });
+      res.status(500).json({ error: "Failed to fetch recent correlation runs" });
     }
   });
 
-  app.get("/api/correlations/metrics", async (_req, res) => {
+  app.get("/api/correlation-runs/metrics", async (_req, res) => {
     try {
       const metrics = await storage.getCorrelationMetrics();
       res.json(metrics);
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch correlation metrics" });
+    }
+  });
+
+  app.post("/api/correlation-runs", async (req, res) => {
+    try {
+      const { flowAId, flowBId } = req.body;
+
+      if (!flowAId || !flowBId) {
+        return res.status(400).json({ error: "flowAId and flowBId are required" });
+      }
+      if (flowAId === flowBId) {
+        return res.status(400).json({ error: "Select two different flows for vantage A and B" });
+      }
+
+      const [flowA, flowB] = await Promise.all([
+        storage.getFlowById(flowAId),
+        storage.getFlowById(flowBId),
+      ]);
+      if (!flowA || !flowB) {
+        return res.status(404).json({ error: "One or both traffic flows were not found" });
+      }
+
+      const parsedA = (flowA.parsedData || {}) as Record<string, any>;
+      const parsedB = (flowB.parsedData || {}) as Record<string, any>;
+      const timeSeriesA = Array.isArray(parsedA.timeSeries) ? parsedA.timeSeries : [];
+      const timeSeriesB = Array.isArray(parsedB.timeSeries) ? parsedB.timeSeries : [];
+      const histogramA = Array.isArray(parsedA.packetSizeHistogram) ? parsedA.packetSizeHistogram : [];
+      const histogramB = Array.isArray(parsedB.packetSizeHistogram) ? parsedB.packetSizeHistogram : [];
+
+      const pearsonTiming = correlateTimingSeries(timeSeriesA, timeSeriesB);
+      const pearsonPacketSize = correlatePacketSizeHistograms(histogramA, histogramB);
+
+      const run = await storage.createCorrelationRun({
+        flowAId,
+        flowBId,
+        pearsonTiming,
+        pearsonPacketSize,
+        sampleSize: Math.min(timeSeriesA.length, timeSeriesB.length),
+      });
+
+      res.json(run);
+    } catch (error: any) {
+      console.error("Error creating correlation run:", error);
+      res.status(500).json({ error: error.message || "Failed to create correlation run" });
     }
   });
 
@@ -178,31 +226,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Gather data for the report
       const nodes = await storage.getAllNodes();
-      const correlations = await storage.getAllCorrelations();
+      const runs = await storage.getAllCorrelationRuns();
       const flows = await storage.getAllFlows();
+
+      const absPearsonSum = runs.reduce(
+        (sum, r) => sum + (r.pearsonTiming !== null ? Math.abs(r.pearsonTiming) : 0),
+        0
+      );
 
       const reportData = {
         title,
         reportType: reportType || "full",
         nodeCount: nodes.length,
-        correlationCount: correlations.length,
+        correlationCount: runs.length,
         confidenceAverage:
-          correlations.length > 0
-            ? Math.round(
-                correlations.reduce((sum, c) => sum + c.correlationScore, 0) /
-                  correlations.length
-              )
-            : 0,
+          runs.length > 0 ? Math.round((absPearsonSum / runs.length) * 100) : 0,
         data: {
           nodes: nodes.slice(0, 50),
-          correlations: correlations.slice(0, 20),
+          correlationRuns: runs.slice(0, 20),
           flows: flows.slice(0, 10),
           summary: {
             totalNodes: nodes.length,
             entryNodes: nodes.filter((n) => n.nodeType === "entry").length,
             exitNodes: nodes.filter((n) => n.nodeType === "exit").length,
-            highConfidenceCorrelations: correlations.filter(
-              (c) => c.confidence === "high"
+            strongCorrelationRuns: runs.filter(
+              (r) => r.pearsonTiming !== null && Math.abs(r.pearsonTiming) >= 0.7
             ).length,
           },
         },

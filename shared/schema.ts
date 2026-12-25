@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -29,16 +29,16 @@ export const trafficFlows = sqliteTable("traffic_flows", {
   parsedData: text("parsed_data", { mode: "json" }).$type<Record<string, unknown>>(),
 });
 
-// Correlation Result Schema
-export const correlations = sqliteTable("correlations", {
+// Correlation Run Schema — a real Pearson correlation between two uploaded
+// traffic flows ("vantage A" and "vantage B"), not a pairing of TOR nodes.
+export const correlationRuns = sqliteTable("correlation_runs", {
   id: text("id").primaryKey(),
-  entryNodeId: text("entry_node_id").references(() => torNodes.id),
-  exitNodeId: text("exit_node_id").references(() => torNodes.id),
-  trafficFlowId: text("traffic_flow_id").references(() => trafficFlows.id),
-  correlationScore: integer("correlation_score").notNull(), // 0-100
-  confidence: text("confidence").notNull(), // 'high', 'medium', 'low'
-  timestamp: integer("timestamp", { mode: "timestamp" }),
-  metadata: text("metadata", { mode: "json" }).$type<Record<string, unknown>>(),
+  flowAId: text("flow_a_id").notNull().references(() => trafficFlows.id),
+  flowBId: text("flow_b_id").notNull().references(() => trafficFlows.id),
+  pearsonTiming: real("pearson_timing"), // -1..1, or null if undefined (constant series)
+  pearsonPacketSize: real("pearson_packet_size"),
+  sampleSize: integer("sample_size").notNull(), // number of aligned points used for the timing correlation
+  createdAt: integer("created_at", { mode: "timestamp" }),
 });
 
 // Forensic Report Schema
@@ -65,9 +65,9 @@ export const insertTrafficFlowSchema = createInsertSchema(trafficFlows).omit({
   uploadedAt: true,
 });
 
-export const insertCorrelationSchema = createInsertSchema(correlations).omit({
+export const insertCorrelationRunSchema = createInsertSchema(correlationRuns).omit({
   id: true,
-  timestamp: true,
+  createdAt: true,
 });
 
 export const insertForensicReportSchema = createInsertSchema(forensicReports).omit({
@@ -82,8 +82,8 @@ export type InsertTorNode = z.infer<typeof insertTorNodeSchema>;
 export type TrafficFlow = typeof trafficFlows.$inferSelect;
 export type InsertTrafficFlow = z.infer<typeof insertTrafficFlowSchema>;
 
-export type Correlation = typeof correlations.$inferSelect;
-export type InsertCorrelation = z.infer<typeof insertCorrelationSchema>;
+export type CorrelationRun = typeof correlationRuns.$inferSelect;
+export type InsertCorrelationRun = z.infer<typeof insertCorrelationRunSchema>;
 
 export type ForensicReport = typeof forensicReports.$inferSelect;
 export type InsertForensicReport = z.infer<typeof insertForensicReportSchema>;
@@ -101,11 +101,11 @@ export interface NetworkTopologyNode {
 }
 
 export interface CorrelationMetrics {
-  totalCorrelations: number;
-  highConfidence: number;
-  mediumConfidence: number;
-  lowConfidence: number;
-  averageScore: number;
+  totalRuns: number;
+  strongCorrelations: number; // |r| >= 0.7, timing
+  moderateCorrelations: number; // 0.4 <= |r| < 0.7
+  weakCorrelations: number; // |r| < 0.4 or undefined
+  averageAbsPearson: number; // 0-100, mean of |pearsonTiming| across runs
 }
 
 export interface DashboardStats {
@@ -113,8 +113,8 @@ export interface DashboardStats {
   entryNodes: number;
   middleNodes: number;
   exitNodes: number;
-  activeCorrelations: number;
-  identifiedEntryNodes: number;
-  averageConfidence: number;
+  totalFlows: number;
+  correlationRuns: number;
+  averageAbsPearson: number; // 0-100, mean of |pearsonTiming| across all runs
   recentUploads: number;
 }
