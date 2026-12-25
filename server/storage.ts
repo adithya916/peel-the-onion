@@ -4,19 +4,20 @@ import { db } from "./db";
 import {
   torNodes,
   trafficFlows,
-  correlations,
+  correlationRuns,
   forensicReports,
   type TorNode,
   type InsertTorNode,
   type TrafficFlow,
   type InsertTrafficFlow,
-  type Correlation,
-  type InsertCorrelation,
+  type CorrelationRun,
+  type InsertCorrelationRun,
   type ForensicReport,
   type InsertForensicReport,
   type DashboardStats,
   type CorrelationMetrics,
 } from "@shared/schema";
+import { classifyCorrelationStrength } from "./analysis/correlation";
 
 export interface IStorage {
   // TOR Nodes
@@ -32,11 +33,11 @@ export interface IStorage {
   getFlowById(id: string): Promise<TrafficFlow | undefined>;
   createFlow(flow: InsertTrafficFlow): Promise<TrafficFlow>;
 
-  // Correlations
-  getAllCorrelations(): Promise<Correlation[]>;
-  getRecentCorrelations(limit: number): Promise<Correlation[]>;
-  getCorrelationById(id: string): Promise<Correlation | undefined>;
-  createCorrelation(correlation: InsertCorrelation): Promise<Correlation>;
+  // Correlation Runs
+  getAllCorrelationRuns(): Promise<CorrelationRun[]>;
+  getRecentCorrelationRuns(limit: number): Promise<CorrelationRun[]>;
+  getCorrelationRunById(id: string): Promise<CorrelationRun | undefined>;
+  createCorrelationRun(run: InsertCorrelationRun): Promise<CorrelationRun>;
   getCorrelationMetrics(): Promise<CorrelationMetrics>;
 
   // Forensic Reports
@@ -163,63 +164,65 @@ export class SqliteStorage implements IStorage {
     return flow;
   }
 
-  // Correlations
-  async getAllCorrelations(): Promise<Correlation[]> {
+  // Correlation Runs
+  async getAllCorrelationRuns(): Promise<CorrelationRun[]> {
     return db
       .select()
-      .from(correlations)
+      .from(correlationRuns)
       .all()
       .sort(
-        (a, b) => (b.timestamp?.getTime() || 0) - (a.timestamp?.getTime() || 0)
+        (a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0)
       );
   }
 
-  async getRecentCorrelations(limit: number): Promise<Correlation[]> {
-    const all = await this.getAllCorrelations();
+  async getRecentCorrelationRuns(limit: number): Promise<CorrelationRun[]> {
+    const all = await this.getAllCorrelationRuns();
     return all.slice(0, limit);
   }
 
-  async getCorrelationById(id: string): Promise<Correlation | undefined> {
-    return db.select().from(correlations).where(eq(correlations.id, id)).get();
+  async getCorrelationRunById(id: string): Promise<CorrelationRun | undefined> {
+    return db
+      .select()
+      .from(correlationRuns)
+      .where(eq(correlationRuns.id, id))
+      .get();
   }
 
-  async createCorrelation(
-    insertCorrelation: InsertCorrelation
-  ): Promise<Correlation> {
-    const correlation: Correlation = {
+  async createCorrelationRun(
+    insertRun: InsertCorrelationRun
+  ): Promise<CorrelationRun> {
+    const run: CorrelationRun = {
       id: randomUUID(),
-      entryNodeId: insertCorrelation.entryNodeId ?? null,
-      exitNodeId: insertCorrelation.exitNodeId ?? null,
-      trafficFlowId: insertCorrelation.trafficFlowId ?? null,
-      correlationScore: insertCorrelation.correlationScore,
-      confidence: insertCorrelation.confidence,
-      metadata: insertCorrelation.metadata ?? null,
-      timestamp: new Date(),
+      flowAId: insertRun.flowAId,
+      flowBId: insertRun.flowBId,
+      pearsonTiming: insertRun.pearsonTiming ?? null,
+      pearsonPacketSize: insertRun.pearsonPacketSize ?? null,
+      sampleSize: insertRun.sampleSize,
+      createdAt: new Date(),
     };
-    db.insert(correlations).values(correlation).run();
-    return correlation;
+    db.insert(correlationRuns).values(run).run();
+    return run;
   }
 
   async getCorrelationMetrics(): Promise<CorrelationMetrics> {
-    const allCorrelations = db.select().from(correlations).all();
-    const high = allCorrelations.filter((c) => c.confidence === "high").length;
-    const medium = allCorrelations.filter((c) => c.confidence === "medium").length;
-    const low = allCorrelations.filter((c) => c.confidence === "low").length;
+    const allRuns = db.select().from(correlationRuns).all();
+    let strong = 0, moderate = 0, weak = 0, absSum = 0;
 
-    const avgScore =
-      allCorrelations.length > 0
-        ? Math.round(
-            allCorrelations.reduce((sum, c) => sum + c.correlationScore, 0) /
-              allCorrelations.length
-          )
-        : 0;
+    for (const run of allRuns) {
+      const strength = classifyCorrelationStrength(run.pearsonTiming);
+      if (strength === "high") strong++;
+      else if (strength === "medium") moderate++;
+      else weak++;
+      absSum += run.pearsonTiming !== null ? Math.abs(run.pearsonTiming) : 0;
+    }
 
     return {
-      totalCorrelations: allCorrelations.length,
-      highConfidence: high,
-      mediumConfidence: medium,
-      lowConfidence: low,
-      averageScore: avgScore,
+      totalRuns: allRuns.length,
+      strongCorrelations: strong,
+      moderateCorrelations: moderate,
+      weakCorrelations: weak,
+      averageAbsPearson:
+        allRuns.length > 0 ? Math.round((absSum / allRuns.length) * 100) : 0,
     };
   }
 
@@ -264,33 +267,27 @@ export class SqliteStorage implements IStorage {
   // Dashboard Stats
   async getDashboardStats(): Promise<DashboardStats> {
     const allNodes = db.select().from(torNodes).all();
-    const allCorrelations = db.select().from(correlations).all();
+    const allRuns = db.select().from(correlationRuns).all();
     const allFlows = db.select().from(trafficFlows).all();
 
     const entryNodes = allNodes.filter((n) => n.nodeType === "entry").length;
     const middleNodes = allNodes.filter((n) => n.nodeType === "middle").length;
     const exitNodes = allNodes.filter((n) => n.nodeType === "exit").length;
 
-    const identifiedEntryNodes = new Set(
-      allCorrelations.map((c) => c.entryNodeId).filter(Boolean)
-    ).size;
-
-    const avgConfidence =
-      allCorrelations.length > 0
-        ? Math.round(
-            allCorrelations.reduce((sum, c) => sum + c.correlationScore, 0) /
-              allCorrelations.length
-          )
-        : 0;
+    const absSum = allRuns.reduce(
+      (sum, r) => sum + (r.pearsonTiming !== null ? Math.abs(r.pearsonTiming) : 0),
+      0
+    );
 
     return {
       totalNodes: allNodes.length,
       entryNodes,
       middleNodes,
       exitNodes,
-      activeCorrelations: allCorrelations.length,
-      identifiedEntryNodes,
-      averageConfidence: avgConfidence,
+      totalFlows: allFlows.length,
+      correlationRuns: allRuns.length,
+      averageAbsPearson:
+        allRuns.length > 0 ? Math.round((absSum / allRuns.length) * 100) : 0,
       recentUploads: allFlows.length,
     };
   }

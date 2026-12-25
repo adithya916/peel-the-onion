@@ -3,18 +3,18 @@ import { MetricCard } from "@/components/metric-card";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
-import { 
-  Activity, 
-  Database, 
-  GitBranch, 
-  Network, 
-  TrendingUp, 
-  Eye,
+import {
+  Activity,
+  Database,
+  GitBranch,
+  Network,
+  TrendingUp,
+  FileText,
   ArrowRight,
   Shield
 } from "lucide-react";
 import { Link } from "wouter";
-import { DashboardStats, Correlation } from "@shared/schema";
+import { DashboardStats, CorrelationRun } from "@shared/schema";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -30,8 +30,8 @@ export default function Dashboard() {
     queryKey: ["/api/stats"],
   });
 
-  const { data: recentCorrelations, isLoading: correlationsLoading } = useQuery<Correlation[]>({
-    queryKey: ["/api/correlations/recent"],
+  const { data: recentRuns, isLoading: runsLoading } = useQuery<CorrelationRun[]>({
+    queryKey: ["/api/correlation-runs/recent"],
   });
 
   if (statsLoading) {
@@ -71,46 +71,41 @@ export default function Dashboard() {
           change={`${stats?.entryNodes || 0} Entry, ${stats?.exitNodes || 0} Exit`}
         />
         <MetricCard
-          title="Active Correlations"
-          value={stats?.activeCorrelations || 0}
+          title="Correlation Runs"
+          value={stats?.correlationRuns || 0}
           icon={GitBranch}
-          trend="up"
-          change="+12% from last analysis"
         />
         <MetricCard
-          title="Identified Entry Nodes"
-          value={stats?.identifiedEntryNodes || 0}
-          icon={Eye}
-          trend="up"
+          title="Traffic Flows"
+          value={stats?.totalFlows || 0}
+          icon={FileText}
         />
         <MetricCard
-          title="Avg Confidence"
-          value={`${stats?.averageConfidence || 0}%`}
+          title="Avg |Pearson r|"
+          value={`${stats?.averageAbsPearson || 0}%`}
           icon={TrendingUp}
-          change="High confidence rate"
-          trend="up"
         />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg font-medium">Recent Correlations</CardTitle>
-            <CardDescription>Latest traffic correlation analysis results</CardDescription>
+            <CardTitle className="text-lg font-medium">Recent Correlation Runs</CardTitle>
+            <CardDescription>Latest two-vantage Pearson correlation results</CardDescription>
           </CardHeader>
           <CardContent>
-            {correlationsLoading ? (
+            {runsLoading ? (
               <div className="space-y-3">
                 {[1, 2, 3].map((i) => (
                   <Skeleton key={i} className="h-16 w-full" />
                 ))}
               </div>
-            ) : !recentCorrelations || recentCorrelations.length === 0 ? (
+            ) : !recentRuns || recentRuns.length === 0 ? (
               <div className="text-center py-12 relative">
                 <div className="p-4 rounded-full bg-primary/5 border-2 border-primary/20 w-fit mx-auto mb-4 cyber-glow">
                   <Network className="w-12 h-12 text-primary drop-shadow-[0_0_8px_hsl(var(--primary))]" />
                 </div>
-                <p className="text-sm text-muted-foreground font-mono uppercase tracking-wide">No correlations yet</p>
+                <p className="text-sm text-muted-foreground font-mono uppercase tracking-wide">No correlation runs yet</p>
                 <Link href="/analysis">
                   <Button variant="outline" size="sm" className="mt-6" data-testid="button-upload-pcap">
                     Upload PCAP File
@@ -119,30 +114,34 @@ export default function Dashboard() {
               </div>
             ) : (
               <div className="space-y-2">
-                {recentCorrelations.slice(0, 5).map((correlation) => (
-                  <div 
-                    key={correlation.id}
-                    className="flex items-center justify-between p-4 rounded-md border-2 border-primary/30 hover-elevate bg-card/50 backdrop-blur-sm transition-all duration-300 hover:border-primary/60 hover:shadow-lg hover:shadow-primary/20 relative overflow-hidden group"
-                    data-testid={`correlation-${correlation.id}`}
-                  >
-                    <div className="absolute inset-0 holographic opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" />
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-mono text-foreground">
-                          {correlation.entryNodeId?.substring(0, 8)}...
-                        </span>
-                        <ArrowRight className="w-3 h-3 text-muted-foreground" />
-                        <span className="text-sm font-mono text-foreground">
-                          {correlation.exitNodeId?.substring(0, 8)}...
-                        </span>
+                {recentRuns.slice(0, 5).map((run) => {
+                  const abs = run.pearsonTiming !== null ? Math.abs(run.pearsonTiming) : 0;
+                  const strength = abs >= 0.7 ? "high" : abs >= 0.4 ? "medium" : "low";
+                  return (
+                    <div
+                      key={run.id}
+                      className="flex items-center justify-between p-4 rounded-md border-2 border-primary/30 hover-elevate bg-card/50 backdrop-blur-sm transition-all duration-300 hover:border-primary/60 hover:shadow-lg hover:shadow-primary/20 relative overflow-hidden group"
+                      data-testid={`correlation-${run.id}`}
+                    >
+                      <div className="absolute inset-0 holographic opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none" />
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-mono text-foreground">
+                            {run.flowAId.substring(0, 8)}...
+                          </span>
+                          <ArrowRight className="w-3 h-3 text-muted-foreground" />
+                          <span className="text-sm font-mono text-foreground">
+                            {run.flowBId.substring(0, 8)}...
+                          </span>
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          r = {run.pearsonTiming !== null ? run.pearsonTiming.toFixed(3) : "undefined"}
+                        </p>
                       </div>
-                      <p className="text-xs text-muted-foreground mt-1">
-                        Score: {correlation.correlationScore}%
-                      </p>
+                      <StatusBadge type="confidence" value={strength} />
                     </div>
-                    <StatusBadge type="confidence" value={correlation.confidence as any} />
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </CardContent>
